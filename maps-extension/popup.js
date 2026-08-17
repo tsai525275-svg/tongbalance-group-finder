@@ -8,5 +8,6 @@ chrome.storage.local.get(["mapsSearchCheckpoint", "mapsLastResults", "mapsLastSt
 });
 
 document.getElementById("open-system").addEventListener("click", () => {
-  chrome.tabs.create({ url: "https://tsai525275-svg.github.io/tongbalance-group-finder/maps-system.html" });
+  chrome.tabs.create({ url: "https://tsai525275-svg.github.io/aiaa-platform-v2/maps-system.html" });
 });
+
