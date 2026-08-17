@@ -36,8 +36,8 @@
           <label class="text-xs font-bold text-slate-500">區／郡<input id="maps-district" placeholder="例如：第1郡、Quận 1" class="mt-1 h-[42px] w-full border border-slate-300 bg-white px-3 text-sm outline-none focus:border-lime-500"></label>
           <label class="text-xs font-bold text-slate-500">半徑（公里）<input id="maps-radius" type="number" min="1" max="500" step="1" value="30" class="mt-1 h-[42px] w-full border border-slate-300 bg-white px-3 text-sm outline-none focus:border-lime-500"></label>
           <label class="text-xs font-bold text-slate-500">合計店家數<input id="maps-count" type="number" min="1" max="1000" value="100" class="mt-1 h-[42px] w-full border border-slate-300 bg-white px-3 text-sm outline-none focus:border-lime-500"></label>
-          <label class="wide text-xs font-bold text-slate-500 lg:col-span-3">店家／行業關鍵字<textarea id="maps-keywords" rows="3" placeholder="每行輸入一個關鍵字，例如：&#10;當鋪&#10;tiệm cầm đồ" class="mt-1 min-h-[76px] w-full resize-y border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-lime-500"></textarea></label>
-          <div class="wide grid items-end gap-2 sm:grid-cols-3 lg:col-span-2"><button id="maps-search" class="h-[42px] bg-green-700 px-4 font-bold text-white hover:bg-green-800">開始搜尋</button><button id="maps-reset" class="h-[42px] border border-slate-300 bg-white px-4 font-bold text-slate-600 hover:bg-slate-100">重新搜尋</button><button id="maps-export" disabled class="h-[42px] bg-lime-600 px-4 font-bold text-white disabled:bg-slate-300">下載 Excel</button></div>
+          <label class="wide text-xs font-bold text-slate-500 lg:col-span-5">店家／行業關鍵字<textarea id="maps-keywords" rows="3" placeholder="每行輸入一個關鍵字，例如：&#10;當鋪&#10;tiệm cầm đồ" class="mt-1 min-h-[76px] w-full resize-y border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-lime-500"></textarea></label>
+          <div class="wide flex flex-wrap justify-end gap-2 lg:col-span-5"><button id="maps-search" class="h-[42px] min-w-[150px] whitespace-nowrap bg-green-700 px-5 font-bold text-white hover:bg-green-800">開始搜尋</button><button id="maps-reset" class="h-[42px] min-w-[150px] whitespace-nowrap border border-slate-300 bg-white px-5 font-bold text-slate-600 hover:bg-slate-100">重新搜尋</button><button id="maps-export" disabled class="h-[42px] min-w-[150px] whitespace-nowrap bg-lime-600 px-5 font-bold text-white disabled:bg-slate-300">下載 Excel</button></div>
         </div>
         <p class="mt-2 text-xs text-slate-500">支援任何國家與語言 · 多個關鍵字全部合計至設定數量 · 半徑以選定地區的 Google Maps 中心計算直線距離</p>
       </section>
@@ -48,6 +48,7 @@
       <footer class="border-t bg-slate-50 py-5 text-center text-xs text-slate-400">通衡科技 · Google 地圖店家搜尋管理系統</footer>
     </main>
   </div>
-  <script src="maps-script.js?v=1.0.0"></script>
+  <script src="maps-script.js?v=1.2.2"></script>
 </body>
 </html>
+
