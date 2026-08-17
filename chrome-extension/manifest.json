@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "社團搜尋擴充功能",
-  "version": "1.9.0",
+  "version": "1.10.2",
   "description": "從網站接收關鍵字後，真的打開 Google 搜尋社團網址並回傳結果。",
-  "permissions": ["tabs", "storage", "scripting", "activeTab"],
+  "permissions": ["tabs", "windows", "storage", "scripting", "activeTab"],
   "host_permissions": ["https://www.google.com/*", "https://www.google.com.tw/*", "https://tsai525275-svg.github.io/*"],
   "action": {
     "default_title": "社團搜尋擴充功能",
@@ -26,3 +26,4 @@
     }
   ]
 }
+
