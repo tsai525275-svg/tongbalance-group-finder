@@ -1,7 +1,7 @@
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const PAGE_INTERVAL_MS = 12000;
 const MAX_PAGE_RETRIES = 2;
-const control = { active: false, paused: false, cancelled: false, sourceTabId: null };
+const control = { active: false, paused: false, cancelled: false, sourceTabId: null, searchWindowId: null };
 
 async function waitWhilePaused(sourceTabId) {
   let announced = false;
@@ -78,7 +78,8 @@ async function navigateAndCollect(tabId, query, start = 0) {
   await chrome.tabs.update(tabId, { url: makeSearchUrl(query, start) });
   const current = await waitUntilLoaded(tabId);
   if (/google\.[^/]+\/sorry\//.test(current.url || "")) {
-    await chrome.tabs.update(tabId, { active: true });
+    await chrome.windows.update(current.windowId, { focused: true }).catch(() => {});
+    await chrome.tabs.update(tabId, { active: true }).catch(() => {});
     return { captcha: true, links: [] };
   }
   return { captcha: false, links: await collectLinksFromTab(tabId) };
@@ -118,13 +119,26 @@ async function runSearch(keywords, count, sourceTabId, checkpoint = null) {
   const seen = new Set(results.map((item) => item.url));
   const resumeQueryIndex = Number(checkpoint?.queryIndex) || 0;
 
+  if (control.searchWindowId) {
+    await chrome.windows.remove(control.searchWindowId).catch(() => {});
+    control.searchWindowId = null;
+  }
+
   for (const [queryIndex, query] of queries.entries()) {
     if (queryIndex < resumeQueryIndex) continue;
     const keywordLabel = query.replace(/^site:facebook\.com\/groups\s+/, "");
     const fairTarget = queryIndex === queries.length - 1
       ? count
       : Math.min(count, Math.ceil(count / queries.length) * (queryIndex + 1));
-    const searchTab = await chrome.tabs.create({ url: "about:blank", active: false });
+    const searchWindow = await chrome.windows.create({
+      url: "about:blank",
+      type: "popup",
+      focused: false,
+      width: 1400,
+      height: 900
+    });
+    control.searchWindowId = searchWindow.id;
+    const [searchTab] = await chrome.tabs.query({ windowId: searchWindow.id });
     let captcha = false;
     try {
       const initialStart = queryIndex === resumeQueryIndex ? (Number(checkpoint?.start) || 0) : 0;
@@ -158,7 +172,10 @@ async function runSearch(keywords, count, sourceTabId, checkpoint = null) {
         }
       }
     } finally {
-      if (!captcha && searchTab?.id) chrome.tabs.remove(searchTab.id).catch(() => {});
+      if (!captcha && searchWindow?.id) {
+        chrome.windows.remove(searchWindow.id).catch(() => {});
+        if (control.searchWindowId === searchWindow.id) control.searchWindowId = null;
+      }
     }
   }
 
@@ -186,6 +203,8 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   if (message?.type === "RESET_SEARCH") {
     control.cancelled = true;
     control.paused = false;
+    if (control.searchWindowId) chrome.windows.remove(control.searchWindowId).catch(() => {});
+    control.searchWindowId = null;
     chrome.storage.local.remove(["searchCheckpoint", "lastResults", "lastStatus"]);
     return true;
   }
@@ -212,3 +231,4 @@ chrome.runtime.onMessage.addListener((message, sender) => {
     return true;
   }
 });
+
