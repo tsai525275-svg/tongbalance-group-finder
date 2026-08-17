@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "通衡 Google 地圖店家搜尋",
-  "version": "1.0.0",
+  "version": "1.2.2",
   "description": "接收通衡系統的條件，從 Google Maps 網頁整理真實店家名稱、地址、電話與行業。",
-  "permissions": ["tabs", "storage", "scripting", "activeTab"],
+  "permissions": ["tabs", "windows", "storage", "scripting", "activeTab"],
   "host_permissions": [
     "https://www.google.com/*",
     "https://www.google.com.tw/*",
@@ -30,3 +30,4 @@
     }
   ]
 }
+
