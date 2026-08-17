@@ -3,7 +3,8 @@ const SEARCH_SCROLL_INTERVAL_MS = 2500;
 const DETAIL_INTERVAL_MS = 1800;
 const KEYWORD_INTERVAL_MS = 12000;
 const MAX_SCROLL_ROUNDS = 35;
-const control = { active: false, cancelled: false, blocked: false, sourceTabId: null, searchTabId: null, detailTabId: null };
+const DETAIL_READY_TIMEOUT_MS = 12000;
+const control = { active: false, cancelled: false, blocked: false, sourceTabId: null, searchWindowId: null, searchTabId: null, detailTabId: null };
 
 function splitKeywords(value) {
   return String(value || "")
@@ -125,6 +126,8 @@ async function pageState(tabId) {
 
 async function stopForVerification(tabId, inputs, results, keywordIndex, phase) {
   control.blocked = true;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (tab?.windowId) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
   await chrome.tabs.update(tabId, { active: true }).catch(() => {});
   await saveCheckpoint(inputs, results, {
     keywordIndex,
@@ -153,9 +156,15 @@ async function scanSearchPage(tabId) {
         seen.add(href);
         links.push(href);
       }
-      const feed = document.querySelector('div[role="feed"]');
+      const placeAnchors = [...document.querySelectorAll('a[href*="/maps/place/"]')];
+      const feed = document.querySelector('div[role="feed"]') || [...document.querySelectorAll("div")]
+        .filter((element) => element.clientHeight > 150
+          && element.scrollHeight > element.clientHeight + 120
+          && element.querySelector('a[href*="/maps/place/"]'))
+        .sort((left, right) => right.scrollHeight - left.scrollHeight)[0];
       const endReached = /已經沒有更多結果|You've reached the end of the list|Bạn đã xem hết danh sách/i.test(bodyText);
-      if (feed) feed.scrollTo({ top: feed.scrollHeight, behavior: "smooth" });
+      if (feed) feed.scrollTo({ top: feed.scrollHeight, behavior: "auto" });
+      else placeAnchors.at(-1)?.scrollIntoView({ block: "end", behavior: "auto" });
       return { blocked, links, endReached, href: location.href, hasFeed: Boolean(feed) };
     }
   });
@@ -194,7 +203,7 @@ async function collectCandidateUrls(searchTabId, query, wanted, inputs, results,
       status: `正在讀取 Google Maps 清單：關鍵字「${query}」，已發現 ${collected.size} 個候選店家`,
       results
     });
-    if (scan.endReached || (!scan.hasFeed && collected.size > 0) || stagnantRounds >= 5) break;
+    if (scan.endReached || stagnantRounds >= 7) break;
     await waitControlled(SEARCH_SCROLL_INTERVAL_MS);
   }
   return { blocked: false, urls: [...collected.values()] };
@@ -242,6 +251,19 @@ async function extractPlaceDetail(tabId) {
   return { ...detail, ...(coordinateFromUrl(detail.mapsUrl) || {}) };
 }
 
+async function waitForPlaceDetail(tabId) {
+  const startedAt = Date.now();
+  let latest = {};
+  while (Date.now() - startedAt < DETAIL_READY_TIMEOUT_MS) {
+    if (control.cancelled) throw new Error("__CANCELLED__");
+    latest = await extractPlaceDetail(tabId);
+    if (latest.blocked) return latest;
+    if (latest.name && Number.isFinite(latest.lat) && Number.isFinite(latest.lng)) return latest;
+    await waitControlled(750);
+  }
+  return latest;
+}
+
 async function inspectCandidate(detailTabId, url, inputs, results, keywordIndex) {
   await navigate(detailTabId, url, false);
   const state = await pageState(detailTabId);
@@ -249,7 +271,7 @@ async function inspectCandidate(detailTabId, url, inputs, results, keywordIndex)
     await stopForVerification(detailTabId, inputs, results, keywordIndex, "detail");
     return { blocked: true };
   }
-  const detail = await extractPlaceDetail(detailTabId);
+  const detail = await waitForPlaceDetail(detailTabId);
   if (detail.blocked) {
     await stopForVerification(detailTabId, inputs, results, keywordIndex, "detail");
     return { blocked: true };
@@ -258,18 +280,29 @@ async function inspectCandidate(detailTabId, url, inputs, results, keywordIndex)
 }
 
 async function ensureTabs() {
-  const searchTab = await chrome.tabs.create({ url: "about:blank", active: true });
-  const detailTab = await chrome.tabs.create({ url: "about:blank", active: false });
+  const searchWindow = await chrome.windows.create({
+    url: "about:blank",
+    type: "popup",
+    focused: false,
+    width: 1400,
+    height: 900
+  });
+  const [searchTab] = await chrome.tabs.query({ windowId: searchWindow.id });
+  const detailTab = await chrome.tabs.create({ windowId: searchWindow.id, url: "about:blank", active: false });
+  control.searchWindowId = searchWindow.id;
   control.searchTabId = searchTab.id;
   control.detailTabId = detailTab.id;
   return { searchTabId: searchTab.id, detailTabId: detailTab.id };
 }
 
 async function closeTabs() {
+  const windowId = control.searchWindowId;
   const ids = [control.searchTabId, control.detailTabId].filter(Boolean);
+  control.searchWindowId = null;
   control.searchTabId = null;
   control.detailTabId = null;
-  if (ids.length) await chrome.tabs.remove(ids).catch(() => {});
+  if (windowId) await chrome.windows.remove(windowId).catch(() => {});
+  else if (ids.length) await chrome.tabs.remove(ids).catch(() => {});
 }
 
 async function runSearch(rawInputs, checkpoint = null) {
@@ -281,6 +314,7 @@ async function runSearch(rawInputs, checkpoint = null) {
   const candidatePools = new Map();
   const processedUrls = new Set();
   const { searchTabId, detailTabId } = await ensureTabs();
+  const diagnostics = { candidates: 0, inspected: 0, missingDetail: 0, outsideRadius: 0, duplicates: 0 };
 
   const centerResult = await resolveCenter(searchTabId, inputs);
   if (centerResult.blocked) {
@@ -308,6 +342,7 @@ async function runSearch(rawInputs, checkpoint = null) {
       keywordIndex
     );
     candidatePools.set(keyword, candidateResult.urls);
+    diagnostics.candidates += candidateResult.urls.length;
     if (candidateResult.blocked) return;
 
     for (const url of candidateResult.urls) {
@@ -317,10 +352,17 @@ async function runSearch(rawInputs, checkpoint = null) {
       processedUrls.add(normalizedCandidate);
       const inspected = await inspectCandidate(detailTabId, url, inputs, results, keywordIndex);
       if (inspected.blocked) return;
+      diagnostics.inspected += 1;
       const detail = inspected.detail;
-      if (!detail.name || !Number.isFinite(detail.lat) || !Number.isFinite(detail.lng)) continue;
+      if (!detail.name || !Number.isFinite(detail.lat) || !Number.isFinite(detail.lng)) {
+        diagnostics.missingDetail += 1;
+        continue;
+      }
       const distanceKm = haversineKm(center, detail);
-      if (distanceKm > inputs.radiusKm) continue;
+      if (distanceKm > inputs.radiusKm) {
+        diagnostics.outsideRadius += 1;
+        continue;
+      }
       const row = {
         keyword,
         name: detail.name,
@@ -335,7 +377,10 @@ async function runSearch(rawInputs, checkpoint = null) {
         collectedAt: new Date().toISOString()
       };
       const key = resultKey(row);
-      if (seen.has(key)) continue;
+      if (seen.has(key)) {
+        diagnostics.duplicates += 1;
+        continue;
+      }
       seen.add(key);
       results.push(row);
       await saveCheckpoint(inputs, results, { keywordIndex, phase: "detail", center, status: `已找到 ${results.length} / ${inputs.count}` });
@@ -366,10 +411,17 @@ async function runSearch(rawInputs, checkpoint = null) {
       processedUrls.add(normalizedCandidate);
       const inspected = await inspectCandidate(detailTabId, url, inputs, results, keywordIndex);
       if (inspected.blocked) return;
+      diagnostics.inspected += 1;
       const detail = inspected.detail;
-      if (!detail.name || !Number.isFinite(detail.lat) || !Number.isFinite(detail.lng)) continue;
+      if (!detail.name || !Number.isFinite(detail.lat) || !Number.isFinite(detail.lng)) {
+        diagnostics.missingDetail += 1;
+        continue;
+      }
       const distanceKm = haversineKm(center, detail);
-      if (distanceKm > inputs.radiusKm) continue;
+      if (distanceKm > inputs.radiusKm) {
+        diagnostics.outsideRadius += 1;
+        continue;
+      }
       const row = {
         keyword,
         name: detail.name,
@@ -384,7 +436,10 @@ async function runSearch(rawInputs, checkpoint = null) {
         collectedAt: new Date().toISOString()
       };
       const key = resultKey(row);
-      if (seen.has(key)) continue;
+      if (seen.has(key)) {
+        diagnostics.duplicates += 1;
+        continue;
+      }
       seen.add(key);
       results.push(row);
       await saveCheckpoint(inputs, results, { keywordIndex, phase: "fill", center, status: `補足結果中：${results.length} / ${inputs.count}` });
@@ -403,13 +458,15 @@ async function runSearch(rawInputs, checkpoint = null) {
     mapsLastResults: finalResults,
     mapsLastStatus: finalResults.length >= inputs.count
       ? `完成，共找到 ${finalResults.length} 家店`
-      : `Google Maps 已沒有更多符合條件的不重複店家，共 ${finalResults.length} 家`
+      : `Google Maps 已沒有更多符合條件的不重複店家，共 ${finalResults.length} 家`,
+    mapsLastDiagnostics: diagnostics
   });
   await notify(control.sourceTabId, {
     type: "MAPS_RESULTS",
     results: finalResults,
     requested: inputs.count,
-    exhausted: finalResults.length < inputs.count
+    exhausted: finalResults.length < inputs.count,
+    diagnostics
   });
 }
 
@@ -465,3 +522,4 @@ chrome.runtime.onMessage.addListener((message, sender) => {
     return true;
   }
 });
+
