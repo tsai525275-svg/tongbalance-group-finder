@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "通衡 Google 地圖店家搜尋",
+  "version": "1.0.0",
+  "description": "接收通衡系統的條件，從 Google Maps 網頁整理真實店家名稱、地址、電話與行業。",
+  "permissions": ["tabs", "storage", "scripting", "activeTab"],
+  "host_permissions": [
+    "https://www.google.com/*",
+    "https://www.google.com.tw/*",
+    "https://tsai525275-svg.github.io/*"
+  ],
+  "action": {
+    "default_title": "通衡 Google 地圖店家搜尋",
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://tsai525275-svg.github.io/aiaa-platform-v2/*",
+        "https://tsai525275-svg.github.io/tongbalance-group-finder/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": ["site-bridge.js"],
+      "run_at": "document_start"
+    }
+  ]
+}
